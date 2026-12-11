@@ -77,6 +77,11 @@ if (process.argv.includes('--self-test')) {
     expect(/Emerald Archipelago/.test(startText) && !hasUzbek(startText), 'the start screen is in English by default');
     expect(await p.locator('#enter').isVisible(), 'the Enter button shows when the scene is ready');
     expect((await p.evaluate(() => window.__orol.state())).started === false, 'the cinematic waits for Enter');
+    expect(await p.evaluate(() => getComputedStyle(document.querySelector('.hud')).visibility) === 'hidden', 'the HUD is hidden behind the start screen');
+    expect(/^Ready$/.test((await p.textContent('#loadText')).trim()), 'the start screen says Ready once everything has loaded');
+    // the live scene shows behind the start screen: the sky and sea in the right half are not black
+    const lum = await p.evaluate(async (b64) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; return s / (d.length / 4); }, (await p.screenshot({ clip: { x: 700, y: 80, width: 520, height: 300 } })).toString('base64'));
+    expect(lum > 45, `the live scene shows behind the start screen (mean brightness ${lum.toFixed(0)})`);
     await p.click('#lang');
     expect(/Arxipelagga kirish/.test(await p.textContent('#enter')) && (await p.evaluate(() => document.documentElement.lang)) === 'uz', 'the language button switches the start screen to Uzbek');
     await p.reload();
