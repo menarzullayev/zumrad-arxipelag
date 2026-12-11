@@ -52,6 +52,11 @@ const shared = {
 const manager = new THREE.LoadingManager();
 manager.onProgress = (url, done, total) => { loadBar.style.width = `${(done / total) * 85}%`; loadText.textContent = tr('loadAssets', { done, total }); };
 manager.onError = (url) => fail(tr('errLoad', { url }));
+let inflight = 0; // loads the manager has started and not finished (textures are requested without being awaited)
+const itemStart = manager.itemStart.bind(manager), itemEnd = manager.itemEnd.bind(manager);
+manager.itemStart = (u) => { inflight++; itemStart(u); };
+manager.itemEnd = (u) => { inflight--; itemEnd(u); };
+const assetsIdle = () => new Promise((r) => { const iv = setInterval(() => { if (!inflight) { clearInterval(iv); r(); } }, 100); });
 const texLoader = new THREE.TextureLoader(manager);
 
 function findSun(tex) {
@@ -206,6 +211,7 @@ async function main() {
   const director = new Director(buildShots(boatSim));
   let mode = 'cine';
   let started = false; // the cinematic waits for the Enter button
+  let firstPass = true;
   const btn = { cine: $('btnCine'), free: $('btnFree'), boat: $('btnBoat') };
   const setMode = (m) => {
     mode = m;
@@ -293,6 +299,7 @@ async function main() {
   console.info(`shaders compiled in ${(performance.now() - tc).toFixed(0)} ms`);
   // The scene is ready: keep the start screen, show the live first shot behind it and wait for Enter. The click is the
   // user gesture browsers need before they allow sound, so Enter also turns the sound on.
+  await assetsIdle();
   const loadingEl = $('loading'), enterBtn = $('enter');
   loadingEl.classList.add('ready');
   loadText.textContent = tr('ready'); loadBar.style.width = '100%';
@@ -315,7 +322,8 @@ async function main() {
     let fade = 0;
     if (mode === 'cine') {
       const info = director.update(started ? dt : 0, camera);
-      fade = info.fade;
+      if (info.index !== 0) firstPass = false;
+      fade = firstPass && info.local < 0.5 ? 0 : info.fade; // the first shot starts visible: the scene shows behind the start screen
       $('shotName').textContent = shotName(info.index);
       $('shotIdx').textContent = tr('shotOf', { i: info.index + 1, n: director.shots.length });
       $('shotBar').style.width = `${(info.local * 100).toFixed(1)}%`;
