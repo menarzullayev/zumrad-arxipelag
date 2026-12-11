@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -14,6 +13,8 @@ import { buildBoat, BoatSim } from './boat.js';
 import { buildShots, Director } from './cinematic.js';
 import { LookShader } from './post.js';
 import { SoundScape } from './audio.js';
+import { t as tr, getLang, setLang, onLang, applyStatic, shotName, seaName, seaHeight } from './i18n.js';
+import { loadSky, loadTree } from './assets.js';
 
 const $ = (id) => document.getElementById(id);
 const loadText = $('loadText'), loadBar = $('loadBar');
@@ -24,8 +25,8 @@ const canvas = $('c');
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-} catch (e) { fail("WebGL2 ishga tushmadi — brauzer yoki video drayverni yangilang.", e); throw e; }
-const DPR = Math.min(window.devicePixelRatio, 1.5);
+} catch (e) { fail(tr('errWebgl'), e); throw e; }
+let DPR = Math.min(window.devicePixelRatio, 1.5);
 renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -49,8 +50,8 @@ const shared = {
 };
 
 const manager = new THREE.LoadingManager();
-manager.onProgress = (url, done, total) => { loadBar.style.width = `${(done / total) * 85}%`; loadText.textContent = `Assetlar yuklanmoqda… ${done}/${total}`; };
-manager.onError = (url) => fail(`Yuklanmadi: ${url}`);
+manager.onProgress = (url, done, total) => { loadBar.style.width = `${(done / total) * 85}%`; loadText.textContent = tr('loadAssets', { done, total }); };
+manager.onError = (url) => fail(tr('errLoad', { url }));
 const texLoader = new THREE.TextureLoader(manager);
 
 function findSun(tex) {
@@ -77,9 +78,9 @@ async function main() {
   const waves = new WaveField();
   const gl = new GLTFLoader(manager);
   const [hdr, gltf, gltfFar] = await Promise.all([
-    new RGBELoader(manager).loadAsync('assets/hdri/sky_4k.hdr'),
-    gl.loadAsync('assets/models/tree.glb'),
-    gl.loadAsync('assets/models/tree_far.glb'),
+    loadSky(manager),
+    loadTree(gl, 'tree'),
+    loadTree(gl, 'tree_far'),
   ]);
   hdr.mapping = THREE.EquirectangularReflectionMapping;
   const sun = findSun(hdr);
@@ -91,7 +92,7 @@ async function main() {
   scene.environmentIntensity = 0.9;
   scene.fog = new THREE.FogExp2(shared.uFogColor.value.clone(), shared.uFogDensity.value);
 
-  loadText.textContent = 'Orollar qurilmoqda…'; loadBar.style.width = '88%';
+  loadText.textContent = tr('loadBuild'); loadBar.style.width = '88%';
   await new Promise(r => setTimeout(r, 30)); // let the loading text paint (rAF stalls in background tabs)
 
   const terrainMat = createTerrainMaterial(texLoader, renderer, shared);
@@ -204,50 +205,77 @@ async function main() {
   controls.enabled = false;
   const director = new Director(buildShots(boatSim));
   let mode = 'cine';
+  let started = false; // the cinematic waits for the Enter button
   const btn = { cine: $('btnCine'), free: $('btnFree'), boat: $('btnBoat') };
   const setMode = (m) => {
     mode = m;
     for (const k in btn) btn[k].setAttribute('aria-pressed', k === m);
     controls.enabled = m !== 'cine';
     if (m === 'free') controls.target.copy(director.state.look);
-    $('mode').textContent = m === 'cine' ? 'Kino rejimi' : m === 'free' ? 'Erkin kamera' : 'Qayiq kuzatuvi';
+    renderMode();
   };
+  const renderMode = () => { $('mode').textContent = tr(mode === 'cine' ? 'modeCine' : mode === 'free' ? 'modeFree' : 'modeBoat'); };
   btn.cine.onclick = () => setMode('cine');
-  btn.free.onclick = () => setMode('free');
+  btn.free.onclick = () => setMode(mode === 'free' ? 'cine' : 'free');
   btn.boat.onclick = () => { setMode('boat'); camera.position.copy(boatSim.pos).add(new THREE.Vector3(-14, 6, 8)); };
   const chips = $('chips');
   director.shots.forEach((s, i) => {
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = String(i + 1); b.title = s.name;
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = String(i + 1); b.title = shotName(i);
     b.onclick = () => { director.jump(i); setMode('cine'); };
     chips.appendChild(b);
   });
 
   // sea state (Douglas scale)
-  const SEA = [
-    [0.12, '0 m', 'koʻzgudek shtil'], [0.25, '0–0,1 m', 'mayda jimirlash'], [0.42, '0,1–0,5 m', 'sokin'],
-    [0.68, '0,5–1,25 m', 'yengil'], [0.95, '1,25–2,5 m', 'oʻrtacha'], [1.25, '2,5–4 m', 'notinch'], [1.55, '4–6 m', 'juda notinch'],
-  ];
+  const SEA_STRENGTH = [0.12, 0.25, 0.42, 0.68, 0.95, 1.25, 1.55];
   const sea = $('sea');
   const setSea = () => {
-    const [s, hgt, name] = SEA[+sea.value];
-    waves.setStrength(s);
+    const n = +sea.value;
+    waves.setStrength(SEA_STRENGTH[n]);
     ocean.material.uniforms.uChop.value = waves.chop;
-    $('seaOut').textContent = `Duglas ${sea.value} · ${hgt} · ${name}`;
+    $('seaOut').textContent = tr('douglas', { n, h: seaHeight(n), name: seaName(n) });
   };
   sea.addEventListener('input', setSea); setSea();
 
   // sound: browsers only allow audio after a user gesture, so it starts from the button
   const audio = new SoundScape({ waves, boatSim, terrainHeight });
   const btnSound = $('btnSound'), vol = $('vol');
-  btnSound.onclick = async () => {
-    if (audio.on) { audio.disable(); btnSound.setAttribute('aria-pressed', 'false'); btnSound.textContent = 'Ovozni yoqish'; return; }
-    btnSound.textContent = 'Ovoz yuklanmoqda…';
-    try {
-      await audio.enable();
-      btnSound.setAttribute('aria-pressed', 'true'); btnSound.textContent = "Ovozni o'chirish";
-    } catch (e) { btnSound.textContent = 'Ovoz yuklanmadi'; console.error(e); }
+  let soundState = 'off';
+  const setSoundUi = (st) => {
+    soundState = st;
+    btnSound.setAttribute('aria-pressed', String(st === 'on'));
+    btnSound.textContent = tr(st === 'on' ? 'soundOn' : st === 'loading' ? 'soundLoading' : st === 'fail' ? 'soundFail' : 'soundOff');
   };
+  const toggleSound = async () => {
+    if (audio.on) { audio.disable(); setSoundUi('off'); return; }
+    setSoundUi('loading');
+    try { await audio.enable(); setSoundUi('on'); } catch (e) { setSoundUi('fail'); console.error(e); }
+  };
+  btnSound.onclick = toggleSound;
+  setSoundUi('off');
   vol.addEventListener('input', () => audio.setVolume(+vol.value));
+
+  // language button, controls panel
+  const btnPanel = $('btnPanel'), panel = $('panel');
+  const renderPanel = () => { const open = !panel.hidden; btnPanel.setAttribute('aria-expanded', String(open)); btnPanel.textContent = tr(open ? 'controlsHide' : 'controls'); };
+  btnPanel.onclick = () => { panel.hidden = !panel.hidden; renderPanel(); };
+  $('lang').onclick = () => setLang(getLang() === 'en' ? 'uz' : 'en');
+  onLang(() => {
+    renderMode(); setSea(); setSoundUi(soundState); renderPanel();
+    [...chips.children].forEach((c, i) => { c.title = shotName(i); });
+    if (!$('enter').hidden) loadText.textContent = tr('ready');
+  });
+  renderPanel();
+
+  // adaptive quality: while frames stay slow, draw fewer pixels (down to 0.75), then use a smaller shadow map
+  let slow = 0, quality = 0;
+  const adaptQuality = (f) => {
+    if (!started || document.hidden) return;
+    slow = f < 35 ? slow + 1 : 0;
+    if (slow < 4) return; // four slow readings in a row (2 s)
+    slow = 0;
+    if (DPR > 0.8) { DPR = Math.max(0.75, DPR - 0.25); renderer.setPixelRatio(DPR); composer.setPixelRatio(DPR); resize(); quality = 1; }
+    else if (quality < 2) { sunLight.shadow.mapSize.set(2048, 2048); sunLight.shadow.map?.dispose(); sunLight.shadow.map = null; quality = 2; }
+  };
 
   // frame loop
   const clock = new THREE.Clock();
@@ -263,7 +291,18 @@ async function main() {
   await renderer.compileAsync(scene, camera);
   await renderer.compileAsync(oceanScene, camera);
   console.info(`shaders compiled in ${(performance.now() - tc).toFixed(0)} ms`);
-  $('loading').classList.add('done');
+  // The scene is ready: keep the start screen, show the live first shot behind it and wait for Enter. The click is the
+  // user gesture browsers need before they allow sound, so Enter also turns the sound on.
+  const loadingEl = $('loading'), enterBtn = $('enter');
+  loadingEl.classList.add('ready');
+  loadText.textContent = tr('ready'); loadBar.style.width = '100%';
+  enterBtn.hidden = false; $('enterNote').hidden = false;
+  enterBtn.focus({ preventScroll: true });
+  enterBtn.onclick = () => {
+    started = true;
+    loadingEl.classList.add('done');
+    if (!audio.on) toggleSound();
+  };
 
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 1 / 20);
@@ -275,10 +314,10 @@ async function main() {
 
     let fade = 0;
     if (mode === 'cine') {
-      const info = director.update(dt, camera);
+      const info = director.update(started ? dt : 0, camera);
       fade = info.fade;
-      $('shotName').textContent = info.name;
-      $('shotIdx').textContent = `Kadr ${info.index + 1} / ${director.shots.length}`;
+      $('shotName').textContent = shotName(info.index);
+      $('shotIdx').textContent = tr('shotOf', { i: info.index + 1, n: director.shots.length });
       $('shotBar').style.width = `${(info.local * 100).toFixed(1)}%`;
       [...chips.children].forEach((c, i) => c.setAttribute('aria-pressed', i === info.index));
     } else {
@@ -326,9 +365,11 @@ async function main() {
     frames++; fpsT += dt;
     if (fpsT > 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0;
       const info = renderer.info.render;
-      $('stats').textContent = `${fps.toFixed(0)} FPS · ${(info.triangles / 1e6).toFixed(2)} M uchburchak · ${info.calls} draw call`; }
+      $('stats').textContent = tr('stats', { fps: fps.toFixed(0), tri: (info.triangles / 1e6).toFixed(2), calls: info.calls });
+      adaptQuality(fps); }
   });
-  window.__orol = { renderer, scene, camera, waves, boatSim, director, setMode, audio };
+  window.__orol = { renderer, scene, camera, waves, boatSim, director, setMode, audio, adaptQuality, dpr: () => DPR, state: () => ({ started, mode, soundState, lang: getLang() }) };
 }
 
-main().catch(e => fail(`Xato: ${e.message}`, e));
+applyStatic();
+main().catch(e => fail(tr('errGeneric', { msg: e.message }), e));

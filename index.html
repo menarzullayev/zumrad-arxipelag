@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="uz">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Zumrad arxipelag</title>
+  <title>Emerald Archipelago</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -54,40 +54,77 @@
     .load-box .track { height: 4px; }
     #err { color: #ffb4a8; }
     @media (max-width: 640px) { .brand p, .stats { display: none; } .controls { width: 100%; } }
+
+    /* start screen: poster while loading, then the live scene behind a scrim and the Enter button */
+    #loading { display: grid; align-items: end; justify-items: start; background: var(--night); overflow: hidden; }
+    #loading::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(4,17,20,.92), rgba(4,17,20,.35) 55%, rgba(4,17,20,.1)); pointer-events: none; }
+    .poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity .9s; }
+    #loading.ready { background: transparent; }
+    #loading.ready .poster { opacity: 0; }
+    .start-copy { position: relative; z-index: 1; display: grid; gap: 12px; max-width: 36rem; padding: clamp(20px, 5vw, 56px); padding-bottom: max(clamp(20px, 5vw, 56px), env(safe-area-inset-bottom)); }
+    .start-title { font-size: clamp(40px, 8vw, 88px); font-weight: 700; line-height: .95; letter-spacing: -.03em; }
+    .hook { margin: 0; font-size: clamp(16px, 2.2vw, 20px); line-height: 1.4; color: var(--ink); }
+    .facts { margin: 0; font-family: var(--mono); font-size: 12px; letter-spacing: .06em; color: var(--accent); }
+    .cta { justify-self: start; margin-top: 4px; font: 700 17px/1 var(--display); padding: 15px 26px; color: var(--accent-ink); background: var(--accent); border: 0; border-radius: 999px; animation: ctaPulse 2.4s ease-in-out infinite; }
+    .cta:hover { background: #8cf0da; }
+    .enter-note { margin: 0; font-size: 12px; color: var(--ink-dim); }
+    @keyframes ctaPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(111,230,204,.45); } 50% { box-shadow: 0 0 0 12px rgba(111,230,204,0); } }
+    .lang { position: fixed; z-index: 6; top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); padding: 7px 12px; font-size: 12px; background: var(--glass); backdrop-filter: blur(10px); }
+    #panel { display: grid; gap: 10px; }
+    #panel[hidden] { display: none; }
+    @media (prefers-reduced-motion: reduce) { .cta { animation: none; } .poster { transition: none; } }
+    @media (max-width: 640px) { .brand { max-width: calc(100% - 124px); } }
   </style>
 </head>
 <body>
-  <canvas id="c" aria-label="Arxipelag, okean va qayiqning 3D sahnasi"></canvas>
-  <div id="loading"><div class="load-box"><span id="loadText">Assetlar yuklanmoqda…</span><div class="track"><i id="loadBar"></i></div><span id="err"></span></div></div>
+  <canvas id="c" data-t-aria="canvasAria"></canvas>
+  <div id="loading" role="status" aria-live="polite">
+    <img class="poster" src="assets/poster.jpg" alt="" width="1280" height="720">
+    <div class="start-copy">
+      <div class="eyebrow" data-t="eyebrow"></div>
+      <div class="start-title" data-t="title"></div>
+      <p class="hook" data-t="hook"></p>
+      <p class="facts" data-t="facts"></p>
+      <div class="load-box"><span id="loadText"></span><div class="track"><i id="loadBar"></i></div><span id="err"></span></div>
+      <button type="button" class="cta" id="enter" hidden data-t="enter"></button>
+      <p class="enter-note" id="enterNote" hidden data-t="enterNote"></p>
+    </div>
+  </div>
+  <button type="button" id="lang" class="lang" data-t-aria="langAria"><span data-t="langLabel"></span></button>
   <div class="hud">
     <header class="card brand">
-      <div class="eyebrow">Three.js · WebGL2</div>
-      <h1>Zumrad arxipelag</h1>
-      <p>Gerstner spektrli okean, refraction va caustics, ohaktosh orollar, to'lqinda chayqaladigan qayiq.</p>
+      <div class="eyebrow" data-t="eyebrow"></div>
+      <h1 data-t="title"></h1>
+      <p data-t="brandP"></p>
     </header>
     <div class="bar">
       <section class="card shot" aria-live="polite">
-        <div class="shot-meta"><span id="shotIdx">Kadr 1 / 6</span><span id="mode">Kino rejimi</span></div>
+        <div class="shot-meta"><span id="shotIdx"></span><span id="mode"></span></div>
         <div class="shot-name" id="shotName">—</div>
         <div class="track"><i id="shotBar"></i></div>
         <div class="chips" id="chips"></div>
       </section>
-      <section class="card controls" aria-label="Boshqaruv">
+      <section class="card controls" data-t-aria="controlsAria">
         <div class="row">
-          <button type="button" id="btnCine" aria-pressed="true">Kino</button>
-          <button type="button" id="btnFree" aria-pressed="false">Erkin kamera</button>
-          <button type="button" id="btnBoat" aria-pressed="false">Qayiqni kuzatish</button>
+          <button type="button" id="btnFree" aria-pressed="false" data-t="modeFree"></button>
+          <button type="button" id="btnSound" aria-pressed="false"></button>
+          <button type="button" id="btnPanel" aria-expanded="false" aria-controls="panel" data-t="controls"></button>
         </div>
-        <div>
-          <div class="ctl-head"><label for="sea">Dengiz holati</label><output id="seaOut" for="sea">—</output></div>
-          <input id="sea" type="range" min="0" max="6" step="1" value="3">
+        <div id="panel" hidden>
+          <div class="row">
+            <button type="button" id="btnCine" aria-pressed="true" data-t="modeCine"></button>
+            <button type="button" id="btnBoat" aria-pressed="false" data-t="modeBoat"></button>
+          </div>
+          <div>
+            <div class="ctl-head"><label for="sea" data-t="sea"></label><output id="seaOut" for="sea">—</output></div>
+            <input id="sea" type="range" min="0" max="6" step="1" value="3">
+          </div>
+          <div class="row">
+            <label for="vol" class="vol-label" data-t="volume"></label>
+            <input id="vol" type="range" min="0" max="1.2" step="0.01" value="0.8" class="vol">
+          </div>
+          <div class="stats" id="stats">—</div>
         </div>
-        <div class="row">
-          <button type="button" id="btnSound" aria-pressed="false">Ovozni yoqish</button>
-          <label for="vol" class="vol-label">Balandlik</label>
-          <input id="vol" type="range" min="0" max="1.2" step="0.01" value="0.8" class="vol">
-        </div>
-        <div class="stats" id="stats">—</div>
       </section>
     </div>
   </div>
