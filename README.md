@@ -14,6 +14,14 @@ A real-time tropical archipelago in the browser, built with three.js (WebGL2):
   nearest coastline, altitude wind and gusts, gulls, a Doppler-shifted boat engine and hull lapping;
   under water the air is low-passed, a deep bed fades in, and dive/surface splashes play on the transitions.
 
+## The page
+
+English first, with an Uzbek switch (`?lang=uz`, the button at the top right, or an Uzbek browser language; the choice is
+saved). While the 70 MB of assets load, a poster shows; when the scene is ready the **Enter the archipelago** button starts
+the cinematic and turns the sound on. The HUD is small (shot card, Free camera, Sound, Controls); sea state, volume,
+cinematic/boat modes and statistics are in the Controls panel. If frames stay slow the pixel ratio drops to 0.75, then the
+shadow map shrinks.
+
 ## Run
 
 ```bash
@@ -22,11 +30,24 @@ npm run dev      # http://localhost:5190
 npm run build    # static site in dist/
 ```
 
+## Checks and the artifact build
+
+```bash
+npm run build
+cd tools && npm ci && node check.mjs          # 41 browser checks; --self-test proves the helpers reject bad cases
+cd .. && node tools/build-artifact.mjs        # dist-artifact/ for the Claude Artifact, see docs/ARTIFACT.md
+```
+
+Set `CHROMIUM_PATH` to a Chrome binary if Playwright's own Chromium does not start.
+
 ## Layout
 
 | File | Purpose |
 |---|---|
 | `src/waves.js` | Wave spectrum (GPU GLSL + CPU sampler) |
+| `src/i18n.js` | English and Uzbek text, language choice |
+| `src/assets.js` | Sky and tree loading (normal files, or base64 for the artifact) |
+| `tools/check.mjs`, `tools/build-artifact.mjs` | Browser checks; the artifact build |
 | `src/ocean.js` | Ocean shader and the water render pass (refraction, reflection) |
 | `src/terrain.js` | Heightfield, triplanar material, rocks, far islets |
 | `src/boat.js` | Boat geometry, buoyancy, wake, spray |
